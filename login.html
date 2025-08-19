@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Web3 Auth Demo — Login</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="container header">
+      <div class="logo"><a class="btn-link" href="index.html" style="padding:0">← Back</a> &nbsp; Web3Auth</div>
+      <nav>
+        <a href="https://metamask.io/" target="_blank" rel="noreferrer" class="btn-outline">Get MetaMask</a>
+      </nav>
+    </header>
+
+    <main class="container">
+      <div class="panel max-w-640 mx-auto">
+        <h2 class="center">Connect with MetaMask</h2>
+        <p class="small center mt-2">Connect your wallet to continue.</p>
+        <hr class="sep" />
+
+        <div class="kv">
+          <div class="label">Status</div>
+          <div class="value" id="status">Not connected</div>
+
+          <div class="label">Address</div>
+          <div class="value mono" id="addr">—</div>
+
+          <div class="label">Network</div>
+          <div class="value" id="chain">—</div>
+
+          <div class="label">Balance</div>
+          <div class="value" id="balance">—</div>
+        </div>
+
+        <div class="mt-4 row">
+          <button id="connectBtn" class="btn-primary">Connect Wallet</button>
+          <button id="disconnectBtn" class="btn-danger" style="display:none">Disconnect</button>
+        </div>
+
+        <div class="mt-4 small">
+          <div class="badge">Demo only — no transactions are sent.</div>
+          <div id="error" class="mt-3" style="color:#ffb0b0"></div>
+        </div>
+      </div>
+
+      <div class="max-w-640 mx-auto mt-6 small">
+        <p>
+          If you don't have a wallet installed, install <a href="https://metamask.io/" target="_blank" rel="noreferrer">MetaMask</a> and refresh this page.
+        </p>
+      </div>
+    </main>
+
+    <!-- Ethers v6 UMD build with fallback loader -->
+    <script>
+      (function loadEthers(cdns){
+        function next(){
+          var src = cdns.shift();
+          if(!src){ return; }
+          var s = document.createElement('script');
+          s.src = src;
+          s.onload = function(){ /* loaded */ };
+          s.onerror = next;
+          document.head.appendChild(s);
+        }
+        next();
+      })([
+        'https://cdn.jsdelivr.net/npm/ethers@6.13.2/dist/ethers.umd.min.js',
+        'https://unpkg.com/ethers@6.13.2/dist/ethers.umd.min.js',
+        'https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.2/ethers.umd.min.js'
+      ]);
+    </script>
+    <script>
+      // Wait until ethers loads before continuing
+      (function ensureEthersReady(cb){
+        if(window.ethers){ return cb(); }
+        var tries = 0, timer = setInterval(function(){
+          if(window.ethers || ++tries > 60){
+            clearInterval(timer);
+            cb();
+          }
+        }, 100);
+      })(function(){
+        var s = document.createElement('script');
+        s.src = 'auth.js';
+        document.head.appendChild(s);
+      });
+    </script>
+    <script>
+      const els = {
+        connectBtn: document.getElementById('connectBtn'),
+        disconnectBtn: document.getElementById('disconnectBtn'),
+        status: document.getElementById('status'),
+        addr: document.getElementById('addr'),
+        chain: document.getElementById('chain'),
+        balance: document.getElementById('balance'),
+        error: document.getElementById('error'),
+      };
+
+      function setStatus(msg) { els.status.textContent = msg; }
+      function setError(msg) { els.error.textContent = msg || ''; }
+
+      function chainName(chainId) {
+        const m = {
+          1: 'Ethereum Mainnet',
+          5: 'Goerli (deprecated)',
+          11155111: 'Sepolia',
+          137: 'Polygon',
+          80001: 'Mumbai (deprecated)',
+          56: 'BSC',
+        };
+        return m[chainId] || `Chain ${chainId}`;
+      }
+
+      async function refreshDetails(address) {
+        if (!address) {
+          els.addr.textContent = '—';
+          els.chain.textContent = '—';
+          els.balance.textContent = '—';
+          els.disconnectBtn.style.display = 'none';
+          setStatus('Not connected');
+          return;
+        }
+        els.addr.textContent = address;
+        const cid = await Web3Auth.getChainId();
+        els.chain.textContent = chainName(cid) + ` (id=${cid})`;
+        try {
+          const bal = await Web3Auth.getBalance(address);
+          els.balance.textContent = `${bal} ETH`;
+        } catch {
+          els.balance.textContent = '—';
+        }
+        els.disconnectBtn.style.display = '';
+        setStatus('Wallet connected');
+      }
+
+      async function init() {
+        // Session present?
+        const sess = Web3Auth.getSession();
+        if (sess) {
+          setStatus(`Already connected as ${sess.address}`);
+          els.addr.textContent = sess.address;
+          els.disconnectBtn.style.display = '';
+        }
+
+        if (!Web3Auth.isMetaMaskAvailable()) {
+          els.connectBtn.disabled = true;
+          setError('MetaMask not detected. Please install it to continue.');
+          return;
+        }
+
+        // Wire wallet event listeners
+        Web3Auth.onWalletEvents({
+          onAccountsChanged: async (accs) => {
+            const raw = accs && accs.length ? accs[0] : '';
+            const addr = (window.ethers && raw) ? ethers.getAddress(raw) : (raw || '');
+            await refreshDetails(addr);
+          },
+          onChainChanged: async () => {
+            const text = els.addr.textContent;
+            const addr = text && text !== '—' ? text : '';
+            await refreshDetails(addr);
+          }
+        });
+      }
+
+      els.connectBtn.addEventListener('click', async () => {
+        if (!window.Web3Auth) { setError('Wallet libraries are loading. Please wait a second and try again.'); return; }
+        setError('');
+        try {
+          setStatus('Requesting wallet access...');
+          const addr = await Web3Auth.connectWallet();
+          await refreshDetails(addr);
+          // Create session immediately (no signing) and go to welcome
+          Web3Auth.createSessionFromAddress(addr);
+          setStatus('Connected. Redirecting...');
+          window.location.href = 'welcome.html';
+        } catch (e) {
+          console.error(e);
+          setError(e.message || 'Failed to connect wallet.');
+          setStatus('Not connected');
+        }
+      });
+
+      // Removed sign-in flow; connection establishes the session.
+
+      els.disconnectBtn.addEventListener('click', () => {
+        Web3Auth.logout('login.html');
+      });
+
+      (function waitToInit(){
+        if (window.Web3Auth) return init();
+        let tries = 0; const t = setInterval(() => {
+          if (window.Web3Auth){ clearInterval(t); init(); }
+          else if (++tries > 60){ clearInterval(t); setError('Failed to load wallet libraries. Refresh and try again.'); }
+        }, 100);
+      })();
+    </script>
+  </body>
+</html>

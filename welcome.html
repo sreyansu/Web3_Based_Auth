@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Web3 Auth Demo — Welcome</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="container header">
+      <div class="logo">Web3Auth</div>
+      <nav>
+        <a id="logoutBtn" class="btn-danger" href="#">Logout</a>
+      </nav>
+    </header>
+
+    <main class="container">
+      <div class="panel max-w-640 mx-auto">
+        <h2>Welcome</h2>
+        <p class="small">You are connected with your wallet. Below are your session details.</p>
+        <hr class="sep" />
+
+        <div class="kv">
+          <div class="label">Address</div>
+          <div class="value mono" id="addr"></div>
+
+          <div class="label">Network</div>
+          <div class="value" id="network"></div>
+
+          <div class="label">Connected</div>
+          <div class="value" id="time"></div>
+        </div>
+
+        <div class="mt-4 row">
+          <button id="copyBtn" class="btn-secondary">Copy Address</button>
+          <a class="btn-outline" id="viewEtherscan" target="_blank" rel="noreferrer">View on Etherscan</a>
+        </div>
+
+        <p class="small mt-3">Note: This demo keeps auth in <code>sessionStorage</code>. Closing the tab logs you out.</p>
+      </div>
+    </main>
+
+    <!-- Ethers v6 UMD build -->
+    <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.2/dist/ethers.umd.min.js"></script>
+    <script src="auth.js"></script>
+    <script>
+      function fmtTime(ms) {
+        const d = new Date(ms);
+        return d.toLocaleString();
+      }
+
+      function chainName(chainId){
+        const m = { 1: 'Ethereum Mainnet', 11155111: 'Sepolia' };
+        return m[chainId] || `Chain ${chainId}`;
+      }
+
+      async function init() {
+        const sess = Web3Auth.ensureAuthed('login.html');
+        if (!sess) return;
+        const addr = sess.address;
+        document.getElementById('addr').textContent = addr;
+        const ts = sess.signedAt || sess.connectedAt || Date.now();
+        document.getElementById('time').textContent = fmtTime(ts);
+        // Detect chain and set network + explorer link
+        try {
+          const cid = await Web3Auth.getChainId();
+          document.getElementById('network').textContent = chainName(cid) + ` (id=${cid})`;
+          const base = cid === 11155111 ? 'https://sepolia.etherscan.io' : 'https://etherscan.io';
+          document.getElementById('viewEtherscan').href = `${base}/address/${addr}`;
+        } catch {
+          document.getElementById('network').textContent = '—';
+          document.getElementById('viewEtherscan').href = `https://etherscan.io/address/${addr}`;
+        }
+      }
+
+      document.getElementById('logoutBtn').addEventListener('click', (e) => {
+        e.preventDefault();
+        Web3Auth.logout('login.html');
+      });
+
+      document.getElementById('copyBtn').addEventListener('click', async () => {
+        try {
+          const addr = document.getElementById('addr').textContent;
+          await navigator.clipboard.writeText(addr);
+          const btn = document.getElementById('copyBtn');
+          const old = btn.textContent;
+          btn.textContent = 'Copied!';
+          setTimeout(() => btn.textContent = old, 1200);
+        } catch {}
+      });
+
+      init();
+    </script>
+  </body>
+</html>
